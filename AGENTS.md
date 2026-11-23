@@ -111,7 +111,7 @@
 | `utils/links.ts` | 链接提取、去重、协议校验（http(s)/magnet/thunder/ed2k） |
 | `utils/sendErrors.ts` | 错误码、用户提示、通知主动作、重试资格、注入异常分类 |
 | `utils/messaging.ts` | popup/options/background 共享的消息与响应类型 |
-| `utils/clipboard.ts` | 扩展页面点击复制文本到剪贴板并提示（popup 任务名点击复制共用） |
+| `utils/clipboard.ts` | 扩展页面点击复制文本到剪贴板并提示（popup 任务名 / 下载链接复制共用，长链接可用 label 代替原文回显） |
 | `utils/xunleiTab.ts` | 迅雷标签页查找、打开/复用、聚焦、加载等待（5 秒轮询保活）；`activate: false` 时后台复用/新建，不聚焦窗口也不激活标签页 |
 | `utils/xunleiAutomation.ts` | 迅雷页面选择器、步骤注入、错误/登录识别、路径解析、目录列表、任务读取、BT 文件树只读/应用 |
 | `utils/xunleiApi.ts` | 接口模式客户端：`uiauth` 令牌提取与缓存、`drive/v1` 调用、解析/拍平/`sub_file_index` 编码、目录与任务读写、目录树条目映射（`filesToDirItems`/`driveRootsToDirItems` 纯函数与分页聚合 `listAllFiles`，供 `listDir` 接口直连用） |
@@ -126,7 +126,7 @@
 | `entrypoints/options/` | 控制面板：设置、番号匹配、测试连接、目录树、发送记录、引导 |
 | `entrypoints/options/components/` | `AvMatchPanel.vue` 配置表单、`AvMatchPreview.vue` 只读规则预览 |
 | `entrypoints/popup/` | 工具栏弹窗：`a-tabs` 双页外壳（下载任务 / 发送链接）、打开设置与迅雷 |
-| `entrypoints/popup/components/` | `TasksPanel.vue` 任务列表与进度/速度轮询、暂停/继续/删除、批量全部开始/全部暂停（`operate-all`，总速度上抛 App 页签行显示）、两页签任务排序（`utils/taskSort.ts`，偏好存 `nas_xunlei_task_sort`）、「失败」标签悬停显示失败原因、任务名点击复制、搜索框按任务名/路径即时过滤（关键词不持久化，弹窗关闭即失），「进行中」页签另有状态下拉筛选（下载中/等待中/已暂停/失败，与关键词叠加，切页签保留选择）；`SendPanel.vue` 链接解析去重与发送结果动作 |
+| `entrypoints/popup/components/` | `TasksPanel.vue` 任务列表与进度/速度轮询、暂停/继续/删除、批量全部开始/全部暂停（`operate-all`，总速度上抛 App 页签行显示）、两页签任务排序（`utils/taskSort.ts`，偏好存 `nas_xunlei_task_sort`）、「失败」标签悬停显示失败原因、任务名点击复制、下载链接一键复制（`TaskSummary.url`，无链接的本地任务不显示按钮）、搜索框按任务名/路径即时过滤（关键词不持久化，弹窗关闭即失），「进行中」页签另有状态下拉筛选（下载中/等待中/已暂停/失败，与关键词叠加，切页签保留选择）；`SendPanel.vue` 链接解析去重与发送结果动作 |
 | `scripts/deploy.mjs` | 本地构建与调试浏览器部署 |
 | `scripts/generate-icons.mjs` | 图标生成：assets/icon.svg（矢量源）经 resvg 渲染成 public/icons 的 16/32/48/128 PNG；`CONTENT_RATIO` 控制主体留白（留白是给原生角标数字的，勿改小） |
 | `assets/icon.svg` | 扩展图标矢量源（主体满幅设计，留白由生成脚本注入）；改图标设计只改这个文件，跑 `pnpm icons` 或任意 build |

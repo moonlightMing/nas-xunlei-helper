@@ -98,6 +98,8 @@ export interface TaskSummary {
   checkedSize: number;
   /** NAS 上的实际路径 */
   realPath: string;
+  /** 任务原始下载链接（迅雷 params.url，磁力 / 直链）；本地任务可能没有 */
+  url?: string;
   message: string;
   /** 创建时间（epoch 毫秒），服务端未返回或解析失败时为 0 */
   createdAt: number;

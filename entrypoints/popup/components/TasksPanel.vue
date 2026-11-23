@@ -135,6 +135,12 @@ const copyTaskName = (task: TaskSummary) => {
   void copyText(task.name);
 };
 
+/** 复制任务原始下载链接（磁力 / 直链）；本地任务没有 url 时按钮不渲染 */
+const copyTaskLink = (task: TaskSummary) => {
+  if (!task.url) return;
+  void copyText(task.url, '下载链接');
+};
+
 /** 进行中页签所有下载中任务的速度之和（字节/秒），等待 / 暂停 / 失败任务不计入 */
 const totalSpeed = computed(() =>
   tasks.value.reduce((sum, task) => (task.phase === 'PHASE_TYPE_RUNNING' ? sum + task.speed : sum), 0),
@@ -421,6 +427,19 @@ onBeforeUnmount(() => {
               </span>
             </a-tooltip>
             <span class="actions">
+              <button
+                v-if="task.url"
+                type="button"
+                class="act"
+                title="复制下载链接"
+                aria-label="复制下载链接"
+                @click="copyTaskLink(task)"
+              >
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="9" y="9" width="11" height="11" rx="2" />
+                  <path d="M5.5 15H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v.5" />
+                </svg>
+              </button>
               <button
                 v-if="task.phase === 'PHASE_TYPE_RUNNING' || task.phase === 'PHASE_TYPE_PENDING'"
                 type="button"

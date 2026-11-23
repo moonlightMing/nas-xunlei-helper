@@ -401,6 +401,7 @@ function toTaskSummary(task: XunleiTask): TaskSummary {
     totalSize: toNumber(task.file_size),
     checkedSize: toNumber(task.params?.checked_size),
     realPath: task.params?.real_path ?? '',
+    url: task.params?.url ?? '',
     // 失败任务优先取 params.error（具体原因），否则顶层 message（等待中/已暂停等状态文案）
     message: taskStatusMessage(task),
     createdAt: toTimestamp(task.created_time),
