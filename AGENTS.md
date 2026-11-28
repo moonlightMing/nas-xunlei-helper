@@ -106,9 +106,11 @@
 | 路径 | 职责 |
 | --- | --- |
 | `entrypoints/background.ts` | 右键菜单、消息路由、发送编排、并发锁、预检、通知动作、任务监控 alarm、只读文件树诊断、目录树读取（接口直连优先，页面注入回退且不激活标签页） |
-| `utils/settings.ts` | 设置默认值、校验、`chrome.storage.local` 单 key 读写、跨上下文监听；含通知/监控/刷新开关与 `avMatch` |
+| `entrypoints/content.ts` | 页面内联「直接下载」按钮：设置项 `inlineDownloadButton`（默认关闭）开启且已配置 NAS 地址、非迅雷页面时注入，识别 magnet/thunder/ed2k 与常见下载后缀直链（`utils/links.ts` 的 `isInlineDownloadableLink`），以绝对定位角标悬浮在链接右上角（不进文档流）；样式按 `inlineButtonStyle`（`text` / `icon`）渲染，点击以 `source: 'inline'`、`immediate: true` 发送，结果用页面内 toast 展示 |
+| `utils/settings.ts` | 设置默认值、校验、`chrome.storage.local` 单 key 读写、跨上下文监听；含通知/监控/刷新开关与 `avMatch`；内联按钮样式类型/白名单/标签 re-export 自 `inlineButtonRender.ts` |
+| `utils/inlineButtonRender.ts` | 页面内联按钮的样式定义与外观渲染（content script 与设置页预览共用，预览即实物）：`InlineButtonStyle` 六种样式、白名单与 `inlineButtonStyleOrDefault` 回落、标签/简短说明常量、`renderInlineButtonContent`（外观+内容；定位类样式由 content script 的 createButton 自行设置，`forPreview` 不写 title/aria-label） |
 | `utils/avMatch.ts` | 番号识别/归一化、文件类型分类、自动/手动匹配、排序上限、`MatchPlan/MatchSummary`、配置归一化 |
-| `utils/links.ts` | 链接提取、去重、协议校验（http(s)/magnet/thunder/ed2k） |
+| `utils/links.ts` | 链接提取、去重、协议校验（http(s)/magnet/thunder/ed2k）、页面内联按钮的链接判定（`isInlineDownloadableLink`）、直链任务名兜底（`deriveTaskNameFromLink`：ed2k 文件名段 / http 路径末段解码，thunder 解壳递归；磁力返回空交给解析树根名或服务端命名） |
 | `utils/sendErrors.ts` | 错误码、用户提示、通知主动作、重试资格、注入异常分类 |
 | `utils/messaging.ts` | popup/options/background 共享的消息与响应类型 |
 | `utils/clipboard.ts` | 扩展页面点击复制文本到剪贴板并提示（popup 任务名 / 下载链接复制共用，长链接可用 label 代替原文回显） |
@@ -185,8 +187,9 @@
 - **保存路径解析**：`resolveDownloadPath(path, commit)` 通过 Vuex 的 `drive.treeNodeId/treeNodePath` 解析目录，复用面板自身 action `drive/getFolderList`、`drive/loadFolders`，只对已存在且可写目录生效。`commit=false` 只读检查，不修改面板；`commit=true` 才写入并校验。找不到目录时清空选择并回退迅雷当前目录，通知必须如实说明原因。不要自动创建目录，也不要自行拼接建任务请求。
 - **任务监控只读**：只读取 `drive.all/tasks/tasksDone` 并按需复用 `drive/getTask`；不调用 `fetchTasks` 改写列表，不自行请求 NAS HTTP API；页面关闭不自动重开，停止原因写回发送记录。监控失败不能影响发送结果或 popup 响应。
 - **点击步骤不自动重试**：新建任务、填链接、点击立即下载都有副作用，自动重试可能重复开弹窗或重复建任务；失败由用户通过通知/记录里的「重试」整链重跑。
-- **设置读取顺序**：`getSettings()` 是同步内存读取；使用前先 `await ensureSettingsLoaded()`。保存用 `saveSettings()`，其它上下文通过 `watchSettingsStorage()` 感知变更。存储 key 为 `nas_xunlei_settings`，位于 `storage.local`（不要改成 sync）；通知/监控/刷新开关都在同一 key 内。
+- **设置读取顺序**：`getSettings()` 是同步内存读取；使用前先 `await ensureSettingsLoaded()`。保存用 `saveSettings()`，其它上下文通过 `watchSettingsStorage()` 感知变更。存储 key 为 `nas_xunlei_settings`，位于 `storage.local`（不要改成 sync）；通知/监控/刷新/页面注入开关都在同一 key 内。
 - **多下载位置模型**：`downloadPaths: string[]` 是唯一事实源（归一化 trim/去空/按首现去重），`downloadPath` 恒为其首项的只读投影（旧单值字段做迁移来源，发送链路全部读投影）。popup「保存到」下拉与确认窗口可传 `options.downloadPath` 覆盖默认，background 用 `effectiveDownloadPath(settings, options)` 统一取生效路径——发送链路禁止直接读 `settings.downloadPath` 之外的字段拼路径，也禁止在保存时写入与列表脱钩的 `downloadPath`（会破坏清空列表的语义，见 `buildSavePayload`）。确认窗口候选由 `buildConfirmPaths` 纯函数合并（配置位置置顶 pinned + 迅雷登记根，Id/路径双重去重），配置位置的 Id 在 `loadConfirmPaths` 里逐个 `resolveFolderIdByPath` 串行解析、失败跳过。
+- **页面内联按钮**：由设置项 `inlineDownloadButton`（**默认关闭**）控制，`entrypoints/content.ts` 直接读 `storage.local` 判断开关与是否已配置 NAS 地址，关闭 / 未配置 / 当前是迅雷页面时都不注入；链接判定用 `utils/links.ts` 的 `isInlineDownloadableLink`（magnet/thunder/ed2k 全认，http(s) 仅认 `download` 属性或常见下载后缀，不给普通网页链接加按钮）；按钮**绝对定位悬浮、不进文档流**（用户明确要求不改变页面排版，不要改回 `insertAdjacentElement('afterend')` 这类会挤动卡片的做法）：落点用 `Range.getClientRects()` 量**链接内第一段可见文字的末尾**，按钮跟在文字末尾右侧（卡片链接即跟在标题后面），块级容器里文字快顶满时收进容器内、行内链接不收紧（否则会盖住自己的文字）；量不到文字才回退到「行内挂右侧 / 块级贴右上角」。字体就绪、`window.load`、`resize` 与样式切换后都要重新量一次位置。锚点 `position` 为 `static` 时才临时改成 `relative`，原值记在 `data-nh-pos`，移除按钮时必须还原；页面重绘抹掉按钮但锚点标记仍在时要补回并重新定位。按钮样式由 `inlineButtonStyle` 决定，六种按「宽→窄、醒目→轻量」梯度：`text`（直接下载）/ `iconText`（图标+下载）/ `icon`（下载图标）/ `iconSolid`（蓝底白图标实色）/ `plus`（加号）/ `arrow`（箭头）。**类型、白名单、标签说明与外观渲染全部收口在 `utils/inlineButtonRender.ts`**（content script 与设置页样式预览共用，预览即实物；`settings.ts` 只 re-export 与归一化落位，content script 不 import 设置模块），图标用 `createElementNS` 画的 SVG（不要 `innerHTML`，避免被页面 Trusted Types 拦截），开关切换后已注入的按钮要就地重绘。点击发送带 `immediate: true`（`effectiveDownloadMode` 强制立即创建，忽略设置里的「确认后下载」）、`source: 'inline'`（关闭桌面通知，结果由页面内 toast 展示）、`activateTab: false`（不切换/聚焦迅雷页面）。**接口模式建任务名的优先级：解析树根名（BT 根节点/root.name）> 链接自带文件名（`utils/links.ts` 的 `deriveTaskNameFromLink`，只对无解析结果的直链兜底）> 服务端从链接自行推导（磁力无根名时不传 name，交给服务端解析后命名）**。页面 DOM 的 title/文本**不参与**取名——2026-11-28 实测会取到图片 alt（方案已试过并撤销）；服务端推导也不可靠（同日实测 ed2k 文件名不以扩展名结尾时，如 `EYAN-094.mp4%20LTX`，服务端返回 `name` 为空，任务一直显示「未命名」，此形态靠 `deriveTaskNameFromLink` 解码文件名段兜住）。不要把它改成默认开启、弹确认窗口或抢焦点。
 - **右键菜单注册时机**：只在 `onInstalled` 中 `removeAll` 后重建；Service Worker 冷启动不会再触发 `onInstalled`，菜单本身由浏览器持久化，不要每次启动重复创建。菜单 contexts 为 `link/selection/video/audio`，点击时从 `linkUrl`、`srcUrl` 或 `selectionText` 提取链接。
 - **标签页复用**：`findXunleiTab` 去掉 hash 后匹配，优先当前激活页；`openXunleiTab` 复用时会先确保 URL 指向配置地址（含 hash），需要时再 reload；`waitTabComplete` 每 5 秒 `chrome.tabs.get` 轮询，兼顾关闭检测与 Service Worker 保活。
 - **通知动作**：固定 ID 见 `utils/notifications.ts`；按钮动作存入 `storage.session`，Service Worker 重启后仍可点击。重试只读取 30 分钟内保存的 `nas_xunlei_last_send`，过期时提示重新发送，不要自动构造请求。
@@ -205,6 +208,7 @@
 - 仓库有 vitest 单元测试（`pnpm test`，`tests/` 只覆盖无副作用纯函数与 fetch 拦截断言），影响 `extractResourceKey`、`encodeSubFileIndex`、`buildMatchPlan`、`buildConfirmCreateSpecs`、设置回落方向的改动必须先补断言再改实现；lint 仍没有，不要声称运行了不存在的检查。
 - 端到端功能依赖真实 NAS 与已登录的迅雷 Web 会话：优先在 `pnpm deploy` 打开的调试实例中验证；无法验证时必须在交付说明中明确写出「未做真实 NAS 端到端验证」，并列出待测项。
 - 无副作用的验证：设置页「测试连接」、目录树读取、通知开关持久化、发送记录加载/清空。这些不需要创建真实下载任务。
+- 页面内联按钮离线验证：`tests/links.test.ts` 已覆盖 `isInlineDownloadableLink`（magnet/thunder/ed2k、后缀、`download` 属性、普通网页链接不识别）；线上验证需在已配置 NAS 的普通网页确认按钮出现、动态加载内容会补加、迅雷页面自身不出现、点击后页面不跳转并在右下角提示。真实建任务属于会创建下载的操作，需先取得用户批准。
 - 番号匹配离线验证：设置页「规则测试」粘贴样例，或选择本地文件夹（如 `D:\downloads\movies`）只读文件名/大小；不读取文件内容、不上传。可用真实文件名核对标准码/FC2/Tokyo Hot/分集/站点前缀/编码器噪声。
 - 番号匹配只读 NAS 验证：解析一个磁力后打开设置页「读取当前迅雷弹窗」，确认能读到任务/文件/大小/路径/勾选状态与按钮状态，且不创建任务；无弹窗时有友好提示。这是进入应用勾选前的风险门槛。
 - 接口模式离线验证（基础断言已常驻为 `tests/xunleiApi.test.ts` 等单测，跑 `pnpm test`）：`utils/avMatch.ts` 与 `utils/xunleiApi.ts` 的匹配落地动作都是纯函数，补充真实线上样本的深度验证可用一次性脚本在仓库外跑、不入 git。两类断言：① 用真实 `drive/v1/resource/list` 返回样本跑 `flattenResourceFiles` → `buildMatchPlan` → `selectSubFiles`，核对 `sub_file_index`（套件会省略序号 0，需从 `id` 末段回退推导）；② 拦截 `globalThis.fetch` 核对线上格式——URL 路径、`method/patch/`·`method/delete/` 隧道、`pan-auth` 头与 `pan_auth` 查询参数、`task_ids`/`with` 重复参数、请求体逐字段。已用线上真实样本验证（番号按脱敏约定记作 ABC-123）：5 文件包应得到 `"0"`、大小 6469832070，与 NAS 上真实任务的 `params.sub_file_index`/`file_size` 一致。

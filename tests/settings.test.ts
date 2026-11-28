@@ -44,6 +44,37 @@ describe('normalizeSettings 回落方向', () => {
     });
     expect((await mod.ensureSettingsLoaded()).badgeTaskCount).toBe(false);
   });
+
+  it('页面内联按钮默认关闭、样式默认文字；显式开启/图标后保留，非法样式回落文字', async () => {
+    const { mod } = await loadSettingsModule({ nas_xunlei_settings: { xunleiUrl: 'http://nas' } });
+    const defaults = await mod.ensureSettingsLoaded();
+    expect(defaults.inlineDownloadButton).toBe(false);
+    expect(defaults.inlineButtonStyle).toBe('text');
+
+    const { mod: enabledMod } = await loadSettingsModule({
+      nas_xunlei_settings: {
+        xunleiUrl: 'http://nas',
+        inlineDownloadButton: true,
+        inlineButtonStyle: 'icon',
+      },
+    });
+    const enabled = await enabledMod.ensureSettingsLoaded();
+    expect(enabled.inlineDownloadButton).toBe(true);
+    expect(enabled.inlineButtonStyle).toBe('icon');
+
+    // 扩展后的样式白名单：全部新样式都是合法值，读取时原样保留
+    for (const style of ['iconText', 'iconSolid', 'plus', 'arrow'] as const) {
+      const { mod: styleMod } = await loadSettingsModule({
+        nas_xunlei_settings: { xunleiUrl: 'http://nas', inlineButtonStyle: style },
+      });
+      expect((await styleMod.ensureSettingsLoaded()).inlineButtonStyle).toBe(style);
+    }
+
+    const { mod: brokenMod } = await loadSettingsModule({
+      nas_xunlei_settings: { xunleiUrl: 'http://nas', inlineButtonStyle: 'emoji' },
+    });
+    expect((await brokenMod.ensureSettingsLoaded()).inlineButtonStyle).toBe('text');
+  });
 });
 
 describe('downloadPaths 多下载位置', () => {

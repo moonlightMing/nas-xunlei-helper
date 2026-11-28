@@ -6,7 +6,7 @@ import {
   watchBadgeSettings,
 } from '@/utils/badge';
 import { clearHistory, finishEntry, markInterruptedRuns, startEntry } from '@/utils/history';
-import { extractLinks, extractResourceKey, parseLinks } from '@/utils/links';
+import { deriveTaskNameFromLink, extractLinks, extractResourceKey, parseLinks } from '@/utils/links';
 import type {
   DiagnoseCheck,
   ExtensionMessage,
@@ -33,6 +33,7 @@ import {
   ensureSettingsLoaded,
   getSettings,
   validateXunleiUrl,
+  type DownloadMode,
   type XunleiSettings,
 } from '@/utils/settings';
 import {
@@ -122,11 +123,20 @@ interface SendOptions {
   force?: boolean;
   /** 本次发送使用的下载位置（弹窗/确认窗口选择），留空用设置中的默认位置（列表首项） */
   downloadPath?: string;
+  /** 页面内联按钮：忽略设置里的「确认后下载」，直接创建任务 */
+  immediate?: boolean;
+  /** 复用/打开迅雷标签页时是否激活，页面内联按钮不抢当前页面焦点 */
+  activateTab?: boolean;
 }
 
 /** 本次发送实际使用的下载位置：发送时选择优先，否则回落设置默认（列表首项） */
 function effectiveDownloadPath(settings: XunleiSettings, options: SendOptions): string {
   return options.downloadPath?.trim() || settings.downloadPath;
+}
+
+/** 本次发送实际使用的下载模式：页面内联按钮强制立即创建，其余跟随设置 */
+function effectiveDownloadMode(settings: XunleiSettings, options: SendOptions): DownloadMode {
+  return options.immediate ? 'immediate' : settings.downloadMode;
 }
 
 let activeSend: Promise<SendOutcome> | null = null;
@@ -307,10 +317,13 @@ async function notifyNoLinks(): Promise<void> {
 async function handleMessage(message: ExtensionMessage): Promise<unknown> {
   if (message.type === 'download') {
     return sendLinksToNas(message.data.links, {
-      notify: true,
+      // 页面内联按钮的结果通过页面内提示展示，不再弹桌面通知避免重复打扰
+      notify: message.data.source !== 'inline',
       source: message.data.source ?? 'popup',
       force: message.data.force,
       downloadPath: message.data.downloadPath,
+      immediate: message.data.immediate,
+      activateTab: message.data.source !== 'inline',
     });
   }
   if (message.type === 'xunlei') {
@@ -1034,7 +1047,8 @@ function toConfirmTask(task: ApiTaskPlan): ConfirmTask {
     link: task.link,
     label: shortLinkLabel(task.link),
     kind: task.kind,
-    name: task.name || shortLinkLabel(task.link),
+    // 与 sendViaApi 建任务同名链：解析树根名 > 链接自带文件名 > 链接摘要
+    name: task.name || deriveTaskNameFromLink(task.link) || shortLinkLabel(task.link),
     size: task.size || 0,
     totalFileCount: task.totalFileCount ?? task.files.length,
     files: task.files.map((file) => ({
@@ -1395,7 +1409,7 @@ async function sendViaApi(
   }
   const { space, parentFolderId, pathApplied } = resolved.context;
 
-  if (settings.downloadMode === 'confirm') {
+  if (effectiveDownloadMode(settings, options) === 'confirm') {
     return prepareApiConfirmation(links, settings, historyId, options, resolved.context);
   }
 
@@ -1417,13 +1431,19 @@ async function sendViaApi(
   const failures: string[] = [];
   for (const task of creatable) {
     const btMeta = useBtMeta && task.kind === 'bt' && task.files.length > 0;
+    // 任务名取「解析链接得到的文件名」：BT 树根名（确认窗口输入框显示的就是它）
+    // 优先，直链回退到链接自带的文件名段（服务端推导不可靠——2026-11-28 线上
+    // 实测 ed2k 文件名不以扩展名结尾时返回 name 为空，任务会一直显示「未命名」）；
+    // 磁力解析不出根名时不传，交给服务端解析后自行命名。页面 DOM 的
+    // title/文本不参与（实测会取到图片 alt）
+    const createdName = task.name || deriveTaskNameFromLink(task.link) || undefined;
     try {
       const created = await createTask(settings.xunleiUrl, {
         space,
         url: task.link,
         parentFolderId,
-        name: btMeta ? task.name : undefined,
-        fileName: btMeta ? task.name : undefined,
+        name: createdName,
+        fileName: createdName,
         fileSize: btMeta ? task.selectedFileSize : undefined,
         totalFileCount: btMeta ? task.totalFileCount : undefined,
         subFileIndex: btMeta ? task.subFileIndex : undefined,
@@ -1541,10 +1561,11 @@ async function runSend(
   await saveLastSend(links);
   await clearSendResult();
 
+  const downloadMode = effectiveDownloadMode(settings, options);
   const historyId = await startEntry({
     source: options.source,
     links,
-    mode: settings.downloadMode,
+    mode: downloadMode,
     path: effectiveDownloadPath(settings, options),
   });
 
@@ -1556,7 +1577,8 @@ async function runSend(
   try {
     tab = await openXunleiTab(settings.xunleiUrl, {
       reload: settings.reloadBeforeSend,
-      activate: true,
+      // 页面内联按钮发送时不激活迅雷页，避免打断用户当前页面
+      activate: options.activateTab !== false,
     });
   } catch (error) {
     const message = (error as Error).message || '打开迅雷页面失败';
@@ -1628,7 +1650,7 @@ async function runSend(
   // 页面自动化 + 立即下载的重复资源防呆：弹窗停留不足 1 秒即被自动点击，
   // 用户没有机会像确认模式那样人工核对，重复资源会静默顶掉旧任务记录。
   // 只读复用页面 Vuex 里的任务 params（url/info_hash），与任务监控同一数据面。
-  if (!options.force && settings.downloadMode === 'immediate') {
+  if (!options.force && downloadMode === 'immediate') {
     const known = new Set<string>();
     for (const item of Object.values(baseline?.tasks ?? {})) {
       if (item.infoHash) known.add(item.infoHash);
@@ -1665,7 +1687,7 @@ async function runSend(
     outcome = await runSendFlow(tab.id, {
       links,
       downloadPath: effectiveDownloadPath(settings, options),
-      mode: settings.downloadMode,
+      mode: downloadMode,
       match: settings.avMatch,
     });
   } catch (error) {
@@ -1708,7 +1730,7 @@ async function runSend(
       requestId: historyId,
       tabUrl: settings.xunleiUrl,
       channel: 'dom',
-      mode: settings.downloadMode,
+      mode: downloadMode,
       baselineIds,
       baselineReliable,
       // 基线不可靠时无法区分历史任务，宁可不猜也不误报

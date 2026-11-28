@@ -13,6 +13,8 @@ import {
   normalizeAvMatchSettings,
   type AvMatchSettings,
 } from '@/utils/avMatch';
+import type { InlineButtonStyle } from '@/utils/inlineButtonRender';
+import { inlineButtonStyleOrDefault } from '@/utils/inlineButtonRender';
 
 export const SETTINGS_STORAGE_KEY = 'nas_xunlei_settings';
 
@@ -35,6 +37,19 @@ export const SEND_MODE_LABELS: Record<SendMode, string> = {
   dom: '页面自动化（兼容优先）',
   api: '接口直连（不跳转）',
 };
+
+// 页面内联按钮的样式类型、白名单、标签说明与外观渲染收口在
+// utils/inlineButtonRender.ts（content script 与设置页预览共用），这里 re-export
+export type {
+  InlineButtonStyle,
+} from '@/utils/inlineButtonRender';
+export {
+  COMPACT_STYLES,
+  INLINE_BUTTON_STYLES,
+  INLINE_BUTTON_STYLE_LABELS,
+  INLINE_BUTTON_STYLE_NOTES,
+  inlineButtonStyleOrDefault,
+} from '@/utils/inlineButtonRender';
 
 export interface XunleiSettings {
   /** NAS 迅雷 Web 地址（含 #/home），如 http://192.168.5.2:2345/webman/3rdparty/pan-xunlei-com/index.cgi/#/home */
@@ -62,6 +77,10 @@ export interface XunleiSettings {
   monitorDownloads: boolean;
   /** 是否在工具栏图标上显示进行中的下载任务数角标 */
   badgeTaskCount: boolean;
+  /** 是否在网页的下载链接后注入「直接下载」按钮 */
+  inlineDownloadButton: boolean;
+  /** 内联按钮样式：文字 / 图标 */
+  inlineButtonStyle: InlineButtonStyle;
   /** 下载任务失败时是否弹桌面通知 */
   notifyOnDownloadFailure: boolean;
   /** 下载任务完成时是否弹桌面通知 */
@@ -82,6 +101,8 @@ export const DEFAULT_SETTINGS: XunleiSettings = {
   notifyOnPathFallback: true,
   monitorDownloads: true,
   badgeTaskCount: true,
+  inlineDownloadButton: false,
+  inlineButtonStyle: 'text',
   notifyOnDownloadFailure: true,
   notifyOnDownloadComplete: false,
   avMatch: cloneAvMatchSettings(DEFAULT_AV_MATCH_SETTINGS),
@@ -155,6 +176,11 @@ function normalizeSettings(raw: unknown): XunleiSettings {
     ),
     monitorDownloads: booleanOrDefault(input.monitorDownloads, DEFAULT_SETTINGS.monitorDownloads),
     badgeTaskCount: booleanOrDefault(input.badgeTaskCount, DEFAULT_SETTINGS.badgeTaskCount),
+    inlineDownloadButton: booleanOrDefault(
+      input.inlineDownloadButton,
+      DEFAULT_SETTINGS.inlineDownloadButton,
+    ),
+    inlineButtonStyle: inlineButtonStyleOrDefault(input.inlineButtonStyle),
     notifyOnDownloadFailure: booleanOrDefault(
       input.notifyOnDownloadFailure,
       DEFAULT_SETTINGS.notifyOnDownloadFailure,

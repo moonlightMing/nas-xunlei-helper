@@ -4,7 +4,7 @@ import type { SendErrorCode } from '@/utils/sendErrors';
 import type { DirItem, SendOutcome } from '@/utils/xunleiAutomation';
 import type { XunleiPhase } from '@/utils/xunleiApi';
 
-export type SendSource = 'popup' | 'context-menu' | 'retry' | 'history';
+export type SendSource = 'popup' | 'context-menu' | 'retry' | 'history' | 'inline';
 
 export interface SendLinksMessage {
   type: 'download';
@@ -16,6 +16,8 @@ export interface SendLinksMessage {
     force?: boolean;
     /** 本次发送使用的下载位置（NAS 路径），覆盖设置中的默认位置 */
     downloadPath?: string;
+    /** 忽略设置里的「确认后下载」，直接创建任务（页面内联按钮使用） */
+    immediate?: boolean;
   };
 }
 

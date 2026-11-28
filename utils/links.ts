@@ -84,6 +84,115 @@ export function extractLinks(raw: string, max = MAX_LINKS): string[] {
   return parseLinks(raw, max).links;
 }
 
+/** 页面内联按钮识别的常见下载文件后缀（http 直链需要靠后缀判断，避免给普通网页链接加按钮） */
+const DOWNLOAD_FILE_EXTENSIONS = new Set([
+  'torrent',
+  'zip',
+  'rar',
+  '7z',
+  'tar',
+  'gz',
+  'bz2',
+  'xz',
+  'iso',
+  'img',
+  'mkv',
+  'mp4',
+  'm4v',
+  'avi',
+  'wmv',
+  'mov',
+  'flv',
+  'webm',
+  'ts',
+  'm2ts',
+  'mp3',
+  'flac',
+  'wav',
+  'm4a',
+  'aac',
+  'ape',
+  'pdf',
+  'epub',
+  'mobi',
+  'azw3',
+  'exe',
+  'msi',
+  'apk',
+  'dmg',
+  'pkg',
+  'deb',
+  'rpm',
+  'bin',
+  'cue',
+]);
+
+/**
+ * 页面内联「直接下载」按钮是否该给这个链接加按钮：
+ * magnet / thunder / ed2k 一律识别；http(s) 只认带 download 属性或
+ * 路径以常见下载文件后缀结尾的链接，不给普通网页链接加按钮。
+ */
+export function isInlineDownloadableLink(href: string, hasDownloadAttr = false): boolean {
+  const value = href.trim();
+  if (!value) return false;
+  const lower = value.toLowerCase();
+  if (lower.startsWith('magnet:') || lower.startsWith('thunder://') || lower.startsWith('ed2k://')) {
+    return isSupportedLink(value);
+  }
+  if (!lower.startsWith('http://') && !lower.startsWith('https://')) return false;
+  try {
+    const url = new URL(value);
+    if (!url.hostname) return false;
+    if (hasDownloadAttr) return true;
+    const pathname = url.pathname.toLowerCase();
+    const dot = pathname.lastIndexOf('.');
+    if (dot < 0) return false;
+    return DOWNLOAD_FILE_EXTENSIONS.has(pathname.slice(dot + 1));
+  } catch {
+    return false;
+  }
+}
+
+/** URL 编码的文件名段解码：ed2k/直链里的名字都是百分号编码，解码失败按原文 */
+function decodeLinkFileName(raw: string): string {
+  const value = raw.trim();
+  if (!value) return '';
+  try {
+    return decodeURIComponent(value).trim() || value;
+  } catch {
+    return value;
+  }
+}
+
+/**
+ * 从直链自身推导任务名（接口模式建任务兜底）：ed2k 取文件名段、
+ * http(s) 取路径末段、thunder 解壳后递归；磁力返回空串——磁力/种子的
+ * 名字以解析出的 BT 树根名为准，解析不了的交给服务端解析后自行命名
+ * （线上实测服务端对 PENDING 磁力都能给出资源名）。
+ * 页面 DOM 里的 title/文本不可控（实测会取到图片 alt），不再作为来源。
+ */
+export function deriveTaskNameFromLink(link: string): string {
+  const value = trimLink(link);
+  if (!value) return '';
+  const lower = value.toLowerCase();
+  if (lower.startsWith('thunder://')) return deriveTaskNameFromLink(decodeThunderLink(value));
+  if (lower.startsWith('magnet:?')) return '';
+  if (lower.startsWith('ed2k://')) {
+    // ed2k://|file|名称|大小|哈希|/
+    return decodeLinkFileName(value.split('|')[2] ?? '');
+  }
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
+    // 以 / 结尾的路径没有文件名（末段是目录名），不取名
+    if (url.pathname.endsWith('/')) return '';
+    const segment = url.pathname.split('/').filter(Boolean).pop() ?? '';
+    return decodeLinkFileName(segment);
+  } catch {
+    return '';
+  }
+}
+
 /** 解开 thunder:// 外壳，返回内部真实链接；结构不符时返回空串 */
 export function decodeThunderLink(link: string): string {
   const payload = link.slice('thunder://'.length).replace(/=+$/, '');

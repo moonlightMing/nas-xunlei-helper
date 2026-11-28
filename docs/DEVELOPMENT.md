@@ -43,6 +43,7 @@ GitHub Actions（`.github/workflows/check.yml`）在 push / PR 时自动执行 `
 ```text
 entrypoints/
   background.ts          # 右键菜单、消息路由、发送编排、通知动作、任务监控/角标 alarm
+  content.ts             # 页面内联「直接下载」按钮注入（判定链接、发送、页面内提示）
   options/               # 控制面板（设置、番号匹配、测试连接、目录树、发送记录）
     components/          # 番号匹配配置表单与只读规则预览
   popup/                 # 工具栏弹窗：下载任务页 + 发送链接页

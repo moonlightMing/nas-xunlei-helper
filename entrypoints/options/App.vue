@@ -23,6 +23,13 @@ import {
   validateXunleiUrl,
   type XunleiSettings,
 } from '@/utils/settings';
+import {
+  INLINE_BUTTON_STYLES,
+  INLINE_BUTTON_STYLE_LABELS,
+  INLINE_BUTTON_STYLE_NOTES,
+  renderInlineButtonContent,
+  type InlineButtonStyle,
+} from '@/utils/inlineButtonRender';
 
 interface DirNode {
   key: string;
@@ -36,6 +43,14 @@ interface DirNode {
 }
 
 const AUTO_SAVE_DELAY_MS = 300;
+
+/** 样式预览卡片：用与 content script 完全相同的渲染函数画出实物观感 */
+function mountPreview(style: InlineButtonStyle, el: unknown): void {
+  if (!(el instanceof HTMLButtonElement)) return;
+  renderInlineButtonContent(el, style, { forPreview: true });
+  el.disabled = true;
+  el.style.pointerEvents = 'none';
+}
 
 const loading = ref(true);
 const saving = ref(false);
@@ -666,6 +681,43 @@ function monitorText(item: SendHistoryEntry): string {
                 <a-switch v-model:checked="form.reloadBeforeSend" :disabled="form.sendMode === 'api'" />
               </div>
 
+              <div class="section-title">页面注入</div>
+
+              <div class="switch-row">
+                <div>
+                  <div class="switch-label">下载链接「直接下载」按钮</div>
+                  <div class="switch-extra">
+                    默认关闭。开启后在网页的磁力 / 种子 / ed2k / 常见下载直链上悬浮显示按钮，点击按当前默认设置直接创建任务（不弹确认框、不切换到迅雷页面），结果在页面右下角提示；迅雷页面自身不显示，未配置地址时也不会注入。
+                  </div>
+                </div>
+                <a-switch v-model:checked="form.inlineDownloadButton" />
+              </div>
+
+              <div class="switch-row" :class="{ disabled: !form.inlineDownloadButton }">
+                <div>
+                  <div class="switch-label">按钮样式</div>
+                  <div class="switch-extra">
+                    按钮跟随链接内文字末尾显示（绝对定位，不占页面布局、不改变原有排版）：卡片链接跟在标题文字后面，正文行内链接跟在链接文字后面。点击下方卡片选择样式，预览即实际按钮观感；宽样式（文字 / 图标加文字）更醒目，行内链接上会遮住紧随其后的文字。
+                  </div>
+                </div>
+              </div>
+              <div class="style-grid" :class="{ disabled: !form.inlineDownloadButton }">
+                <div
+                  v-for="style in INLINE_BUTTON_STYLES"
+                  :key="style"
+                  class="style-card"
+                  :class="{ active: form.inlineButtonStyle === style }"
+                  role="button"
+                  tabindex="0"
+                  @click="form.inlineDownloadButton && (form.inlineButtonStyle = style)"
+                  @keydown.enter.prevent="form.inlineDownloadButton && (form.inlineButtonStyle = style)"
+                >
+                  <button :ref="(el) => mountPreview(style, el)" type="button" class="style-preview" tabindex="-1" />
+                  <span class="style-name">{{ INLINE_BUTTON_STYLE_LABELS[style] }}</span>
+                  <span class="style-note">{{ INLINE_BUTTON_STYLE_NOTES[style] }}</span>
+                </div>
+              </div>
+
               <div class="section-title">通知与任务监控</div>
 
               <div class="switch-row">
@@ -1013,6 +1065,72 @@ function monitorText(item: SendHistoryEntry): string {
 }
 
 .switch-row .ant-switch {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/** 内联按钮样式选择器：预览卡片网格（预览 = 实物渲染） */
+.style-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 0 12px;
+  border-bottom: 1px solid #fafafa;
+}
+
+.style-grid.disabled {
+  opacity: 0.55;
+}
+
+.style-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 148px;
+  padding: 12px 8px 10px;
+  border: 1px solid #d9d9d9;
+  border-radius: 8px;
+  background: #fff;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.style-card:hover {
+  border-color: #91caff;
+}
+
+.style-card.active {
+  border-color: #1677ff;
+  background: #f0f8ff;
+}
+
+.style-grid.disabled .style-card {
+  cursor: not-allowed;
+}
+
+.style-preview {
+  pointer-events: none;
+}
+
+.style-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: rgba(0, 0, 0, 0.85);
+}
+
+.style-card.active .style-name {
+  color: #1677ff;
+}
+
+.style-note {
+  font-size: 12px;
+  line-height: 16px;
+  color: rgba(0, 0, 0, 0.45);
+  text-align: center;
+}
+
+.switch-row .ant-radio-group {
   flex-shrink: 0;
   margin-top: 2px;
 }
