@@ -11,6 +11,7 @@ const SETTINGS_KEY = 'nas_xunlei_settings';
 const BUTTON_CLASS = 'nh-inline-download';
 const MARK_ATTR = 'data-nh-inline';
 const POS_ATTR = 'data-nh-pos';
+const ISO_ATTR = 'data-nh-iso';
 const BUSY_ATTR = 'data-nh-busy';
 
 /** 与 utils/settings.ts 的默认值保持一致（内容脚本不引入设置模块，避免打包无关依赖） */
@@ -116,6 +117,7 @@ export default defineContentScript({
           const existing = anchor.querySelector<HTMLButtonElement>(`.${BUTTON_CLASS}`);
           if (!existing) {
             // 页面重绘把按钮抹掉了，但锚点标记仍在：补回，避免永久失效
+            ensureAnchorStyle(anchor);
             const button = createButton(anchor);
             anchor.appendChild(button);
             positionButton(anchor, button);
@@ -125,7 +127,7 @@ export default defineContentScript({
         const link = anchor.href;
         if (!link || !isInlineDownloadableLink(link, anchor.hasAttribute('download'))) continue;
         anchor.setAttribute(MARK_ATTR, '1');
-        ensurePositioned(anchor);
+        ensureAnchorStyle(anchor);
         const button = createButton(anchor);
         anchor.appendChild(button);
         positionButton(anchor, button);
@@ -145,26 +147,37 @@ export default defineContentScript({
       document.querySelectorAll(`.${BUTTON_CLASS}`).forEach((node) => node.remove());
       for (const anchor of document.querySelectorAll<HTMLElement>(`a[${MARK_ATTR}]`)) {
         anchor.removeAttribute(MARK_ATTR);
-        restorePositioned(anchor);
+        restoreAnchorStyle(anchor);
       }
     }
 
-    /** 绝对定位需要一个定位父级：只在锚点自身是 static 时改成 relative，并记住原值以便还原 */
-    function ensurePositioned(anchor: HTMLElement): void {
-      if (anchor.hasAttribute(POS_ATTR)) return;
-      if (getComputedStyle(anchor).position !== 'static') {
-        anchor.setAttribute(POS_ATTR, 'keep');
-        return;
+    /**
+     * 绝对定位需要一个定位父级：只在锚点自身是 static 时改成 relative，并记住原值以便还原。
+     * 同时把锚点设为 isolation: isolate，让按钮的超高 z-index 只作用在锚点自己的层叠上下文里——
+     * 否则它会跑到根上下文与页面遮罩/弹窗抢层级，页面弹出遮罩时按钮会浮在遮罩之上（0.15.1 修）。
+     */
+    function ensureAnchorStyle(anchor: HTMLElement): void {
+      if (!anchor.hasAttribute(POS_ATTR)) {
+        if (getComputedStyle(anchor).position === 'static') {
+          anchor.setAttribute(POS_ATTR, anchor.style.position);
+          anchor.style.position = 'relative';
+        } else {
+          anchor.setAttribute(POS_ATTR, 'keep');
+        }
       }
-      anchor.setAttribute(POS_ATTR, anchor.style.position);
-      anchor.style.position = 'relative';
+      if (!anchor.hasAttribute(ISO_ATTR)) {
+        anchor.setAttribute(ISO_ATTR, anchor.style.getPropertyValue('isolation'));
+        anchor.style.setProperty('isolation', 'isolate');
+      }
     }
 
-    function restorePositioned(anchor: HTMLElement): void {
+    function restoreAnchorStyle(anchor: HTMLElement): void {
       const saved = anchor.getAttribute(POS_ATTR);
       anchor.removeAttribute(POS_ATTR);
-      if (saved === null || saved === 'keep') return;
-      anchor.style.position = saved;
+      if (saved !== null && saved !== 'keep') anchor.style.position = saved;
+      const savedIsolation = anchor.getAttribute(ISO_ATTR);
+      anchor.removeAttribute(ISO_ATTR);
+      if (savedIsolation !== null) anchor.style.setProperty('isolation', savedIsolation);
     }
 
     /** 设置页切换样式后，已注入的按钮就地重绘并按文字末尾重新定位（发送中的按钮等回复再重绘） */
